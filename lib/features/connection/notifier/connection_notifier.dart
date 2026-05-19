@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:fpdart/fpdart.dart';
 import 'package:hiddify/core/haptic/haptic_service.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
@@ -141,21 +142,37 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
       loggy.info("no active profile, not connecting");
       return;
     }
-    await _connectionRepo.connect(activeProfile, ref.read(Preferences.disableMemoryLimit)).mapLeft((
-      ConnectionFailure err,
-    ) async {
-      loggy.warning("error connecting", err);
-      //Go err is not normal object to see the go errors are string and need to be dumped
-      await ref
-          .read(dialogNotifierProvider.notifier)
-          .showCustomAlertFromErr(err.present(ref.read(translationsProvider).requireValue));
-      loggy.warning(err);
-      if (err.toString().contains("panic")) {
-        await Sentry.captureException(Exception(err.toString()));
+    try {
+      final result = await _connectionRepo
+          .connect(activeProfile, ref.read(Preferences.disableMemoryLimit))
+          .run()
+          .timeout(
+            const Duration(seconds: 60),
+            onTimeout: () {
+              loggy.warning("connection timed out after 60 seconds");
+              const err = ConnectionFailure.unexpected("connection timed out");
+              ref.read(Preferences.startedByUser.notifier).update(false);
+              state = AsyncError(err, StackTrace.current);
+              _disconnect();
+              return left(err);
+            },
+          );
+      if (result case Left(:final value)) {
+        final err = value;
+        loggy.warning("error connecting", err);
+        await ref
+            .read(dialogNotifierProvider.notifier)
+            .showCustomAlertFromErr(err.present(ref.read(translationsProvider).requireValue));
+        if (err.toString().contains("panic")) {
+          await Sentry.captureException(Exception(err.toString()));
+        }
+        await ref.read(Preferences.startedByUser.notifier).update(false);
+        state = AsyncError(err, StackTrace.current);
       }
-      await ref.read(Preferences.startedByUser.notifier).update(false);
-      state = AsyncError(err, StackTrace.current);
-    }).run();
+    } catch (e, st) {
+      loggy.error("unexpected error during connect", e);
+      state = AsyncError(e, st);
+    }
   }
 
   Future<void> _disconnect() async {

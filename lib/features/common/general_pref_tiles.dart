@@ -76,12 +76,12 @@ class ThemeModePrefTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
 
-    final themeMode = ref.watch(themePreferencesProvider);
+    final AppThemeMode themeMode = ref.watch(themePreferencesProvider);
 
     return ListTile(
       title: Text(t.pages.settings.general.themeMode),
       subtitle: Text(themeMode.present(t)),
-      leading: Icon(switch (ref.watch(themePreferencesProvider)) {
+      leading: Icon(switch (themeMode) {
         AppThemeMode.system => Icons.auto_awesome_rounded,
         AppThemeMode.light => Icons.light_mode_rounded,
         AppThemeMode.dark => Icons.dark_mode_rounded,

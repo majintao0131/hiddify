@@ -136,11 +136,9 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
         try {
           if (profEntity != null && profEntity is RemoteProfileEntity) {
             // Update
-            if (userOverride != null) {
-              profEntity = profEntity.copyWith(userOverride: userOverride);
-            }
+            final targetProfile = userOverride != null ? profEntity.copyWith(userOverride: userOverride) : profEntity;
             return _profileParser
-                .updateRemote(rp: profEntity, tempFilePath: tempFile.path, cancelToken: cancelToken)
+                .updateRemote(rp: targetProfile, tempFilePath: tempFile.path, cancelToken: cancelToken)
                 .flatMap(
                   (profEntity) =>
                       validateConfig(file.path, tempFile.path, profEntity.profileOverride.value, false).flatMap(
@@ -242,12 +240,30 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
       TaskEither.fromEither(_configOptionRepo.fullOptionsOverrided(profileOverride))
           .mapLeft((configOptionFailure) => ProfileFailure.invalidConfig(null, configOptionFailure))
           .flatMap(
-            (overridedOptions) => _singbox
-                .changeOptions(overridedOptions)
-                .mapLeft(ProfileFailure.invalidConfig)
-                .flatMap(
-                  (_) => _singbox.validateConfigByPath(path, tempPath, debug).mapLeft(ProfileFailure.invalidConfig),
-                ),
+            (overridedOptions) => TaskEither.tryCatch(() async {
+              final validationOptions = overridedOptions.copyWith(useXrayCoreWhenPossible: false);
+
+              final setupResult = await _singbox.setup().mapLeft(ProfileFailure.invalidConfig).run();
+              if (setupResult case Left(value: final failure)) throw failure;
+
+              final applyValidationOptions = await _singbox
+                  .changeOptions(validationOptions)
+                  .mapLeft(ProfileFailure.invalidConfig)
+                  .run();
+              if (applyValidationOptions case Left(value: final failure)) throw failure;
+
+              try {
+                final validationResult = await _singbox
+                    .validateConfigByPath(path, tempPath, debug)
+                    .mapLeft(ProfileFailure.invalidConfig)
+                    .run();
+                if (validationResult case Left(value: final failure)) throw failure;
+              } finally {
+                await _singbox.changeOptions(overridedOptions).run();
+              }
+
+              return unit;
+            }, (err, st) => err is ProfileFailure ? err : ProfileFailure.unexpected(err, st)),
           );
 
   @override

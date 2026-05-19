@@ -92,7 +92,7 @@ abstract class ConfigOptions {
       "4.4.2.2",
       "8.8.8.8",
     ]),
-    defaultValueFunction: (ref) => ref.read(region) == Region.cn ? "223.5.5.5" : "1.1.1.1",
+    defaultValueFunction: (ref) => ref.read(region) == Region.cn ? "udp://223.5.5.5" : "udp://1.1.1.1",
     validator: (value) => value.isNotBlank,
   );
 
@@ -127,12 +127,12 @@ abstract class ConfigOptions {
 
   static final tunImplementation = PreferencesNotifier.create<TunImplementation, String>(
     "tun-implementation",
-    TunImplementation.gvisor,
+    TunImplementation.system,
     mapFrom: TunImplementation.values.byName,
     mapTo: (value) => value.name,
   );
 
-  static final mtu = PreferencesNotifier.create<int, int>("mtu", 9000);
+  static final mtu = PreferencesNotifier.create<int, int>("mtu", 1408);
 
   static final strictRoute = PreferencesNotifier.create<bool, bool>("strict-route", true);
 
@@ -418,16 +418,16 @@ abstract class ConfigOptions {
       logLevel: ref.watch(logLevel),
       resolveDestination: ref.watch(resolveDestination),
       ipv6Mode: ref.watch(ipv6Mode),
-      remoteDnsAddress: ref.watch(remoteDnsAddress),
+      remoteDnsAddress: _normalizeDnsAddress(ref.watch(remoteDnsAddress)),
       remoteDnsDomainStrategy: ref.watch(remoteDnsDomainStrategy),
-      directDnsAddress: ref.watch(directDnsAddress),
+      directDnsAddress: _normalizeDnsAddress(ref.watch(directDnsAddress)),
       directDnsDomainStrategy: ref.watch(directDnsDomainStrategy),
       mixedPort: ref.watch(mixedPort),
       tproxyPort: ref.watch(tproxyPort),
       directPort: ref.watch(directPort),
       redirectPort: ref.watch(redirectPort),
-      tunImplementation: ref.watch(tunImplementation),
-      mtu: ref.watch(mtu),
+      tunImplementation: _normalizeTunImplementation(ref.watch(tunImplementation)),
+      mtu: _normalizeMtu(ref.watch(mtu)),
       strictRoute: ref.watch(strictRoute),
       connectionTestUrl: ref.watch(connectionTestUrl),
       urlTestInterval: ref.watch(urlTestInterval),
@@ -486,6 +486,30 @@ abstract class ConfigOptions {
       rules: rules,
     );
   });
+
+  static String _normalizeDnsAddress(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isBlank || trimmed == "local" || trimmed.contains("://")) {
+      return trimmed;
+    }
+    return "udp://$trimmed";
+  }
+
+  static int _normalizeMtu(int value) {
+    if (!PlatformUtils.isAndroid) return value;
+    if (value < 576 || value > 2000) {
+      return 1408;
+    }
+    return value;
+  }
+
+  static TunImplementation _normalizeTunImplementation(TunImplementation value) {
+    if (!PlatformUtils.isAndroid) return value;
+    if (value == TunImplementation.gvisor) {
+      return TunImplementation.system;
+    }
+    return value;
+  }
 }
 
 class ConfigOptionRepository with ExceptionHandler, InfraLogger {

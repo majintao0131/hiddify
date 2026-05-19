@@ -102,8 +102,12 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
 
   @override
   Future<CoreStatus> setupBackground(String path, String name) async {
-    // if (!await waitUntilPort(portBack, false, stop)) return const CoreStatus.stopped(alert: CoreAlert.createService);
-    if (!await stop()) return const CoreStatus.stopped(alert: CoreAlert.createService);
+    final stopped = await stop();
+    if (!stopped) {
+      // Port still open after extended wait — force another stop attempt then proceed anyway
+      await stopMethodChannel();
+      await waitUntilPort(portBack, false, null, maxTry: 25);
+    }
     _status.clean();
     await methodChannel.invokeMethod("start", {
       "path": path,
@@ -115,22 +119,22 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
 
     _isBgClientAvailable = true;
     loggy.info("Waiting for starting core");
+    var coreStarted = false;
     for (var i = 0; i < 20; i++) {
       try {
         final res = await _status.get(timeout: const Duration(seconds: 1));
 
         switch (res) {
           case CoreStarted():
-            break;
+            coreStarted = true;
           case CoreStopped():
             if (res.alert != null) {
               return res;
             }
-
           case CoreStopping():
-          // return res;
           case CoreStarting():
         }
+        if (coreStarted) break;
         await Future.delayed(const Duration(milliseconds: 200));
       } on TimeoutException {
         // just retry
@@ -138,7 +142,7 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
     }
     loggy.info("Waiting for starting core finished");
 
-    if (!await waitUntilPort(portBack, true, null, maxTry: 10)) {
+    if (!await waitUntilPort(portBack, true, null, maxTry: 25)) {
       await stopMethodChannel();
       return const CoreStatus.stopped(alert: CoreAlert.startService, message: "starting background core...");
     }
@@ -148,7 +152,7 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
   @override
   Future<bool> stop() async {
     await stopMethodChannel();
-    if (!await waitUntilPort(portBack, false, null, maxTry: 10)) {
+    if (!await waitUntilPort(portBack, false, null, maxTry: 50)) {
       return false;
     }
 

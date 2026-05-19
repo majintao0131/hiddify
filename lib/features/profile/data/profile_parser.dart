@@ -9,7 +9,6 @@ import 'package:hiddify/core/http_client/dio_http_client.dart';
 import 'package:hiddify/features/profile/data/profile_data_mapper.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/model/profile_failure.dart';
-import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/singbox/model/singbox_proxy_type.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -149,21 +148,13 @@ class ProfileParser {
     // if (url.startsWith("http://"))
     //   throw const ProfileFailure.invalidUrl('HTTP is not supported. Please use HTTPS for secure connection.');
 
-    final rs = await _httpClient
-        .download(
-          url.trim(),
-          tempFilePath,
-          cancelToken: cancelToken,
-          userAgent: _ref.read(ConfigOptions.useXrayCoreWhenPossible)
-              ? _httpClient.userAgent.replaceAll("HiddifyNext", "HiddifyNextX")
-              : null,
-        )
-        .catchError((err) {
-          if (CancelToken.isCancel(err as DioException)) {
-            throw const ProfileFailure.cancelByUser('HTTP request for getting profile content canceled by user.');
-          }
-          throw err;
-        });
+    final rs = await _httpClient.download(url.trim(), tempFilePath, cancelToken: cancelToken, directOnly: true).catchError((err) {
+      if (CancelToken.isCancel(err as DioException)) {
+        throw const ProfileFailure.cancelByUser('HTTP request for getting profile content canceled by user.');
+      }
+      throw err;
+    });
+    await _normalizeDownloadedContent(tempFilePath);
     await expandRemoteLinesInParallel(
       tempFilePath: tempFilePath,
       httpClient: _httpClient,
@@ -176,6 +167,15 @@ class ProfileParser {
       return MapEntry(key, value);
     });
   }, (err, st) => err is ProfileFailure ? err : ProfileFailure.unexpected(err, st));
+
+  Future<void> _normalizeDownloadedContent(String tempFilePath) async {
+    final content = await File(tempFilePath).readAsString();
+    final normalized = safeDecodeBase64(content).trim();
+    if (normalized.isNotEmpty && normalized != content) {
+      await File(tempFilePath).writeAsString(normalized);
+    }
+  }
+
   Future<void> expandRemoteLinesInParallel({
     required String tempFilePath,
     required DioHttpClient httpClient,
@@ -208,16 +208,9 @@ class ProfileParser {
         try {
           final tmpPath = '$tempFilePath.$currentIndex';
 
-          await httpClient.download(
-            line,
-            tmpPath,
-            cancelToken: cancelToken,
-            userAgent: ref.read(ConfigOptions.useXrayCoreWhenPossible)
-                ? httpClient.userAgent.replaceAll('HiddifyNext', 'HiddifyNextX')
-                : null,
-          );
+          await httpClient.download(line, tmpPath, cancelToken: cancelToken);
 
-          results[currentIndex] = (await File(tmpPath).readAsString()).trim();
+          results[currentIndex] = safeDecodeBase64(await File(tmpPath).readAsString()).trim();
         } catch (err) {
           if (err is DioException && CancelToken.isCancel(err)) {
             return;

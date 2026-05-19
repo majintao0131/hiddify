@@ -1,15 +1,8 @@
 package com.hiddify.hiddify.bg
 
 import android.net.Network
-import android.os.Build
 import com.hiddify.hiddify.Application
 import com.hiddify.core.libbox.InterfaceUpdateListener
-import com.hiddify.hiddify.constant.Bugs
-
-
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.launch
 import java.net.NetworkInterface
 
 object DefaultNetworkMonitor {
@@ -22,11 +15,9 @@ object DefaultNetworkMonitor {
             defaultNetwork = it
             checkDefaultInterfaceUpdate(it)
         }
-        defaultNetwork = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            Application.connectivity.activeNetwork
-        } else {
-            DefaultNetworkListener.get()
-        }
+        // Always prefer the listener-backed default network instead of activeNetwork.
+        // In VPN mode activeNetwork may resolve to the VPN itself, which breaks local DNS lookups.
+        defaultNetwork = DefaultNetworkListener.get()
     }
 
     suspend fun stop() {

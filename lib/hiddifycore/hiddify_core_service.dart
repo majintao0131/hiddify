@@ -166,6 +166,7 @@ class HiddifyCoreService with InfraLogger {
             // configContent: content,
             disableMemoryLimit: disableMemoryLimit,
           ),
+          options: CallOptions(timeout: const Duration(seconds: 30)),
         );
         ref.read(coreRestartSignalProvider.notifier).restart();
         if (res.messageType != MessageType.ALREADY_STARTED && res.messageType != MessageType.EMPTY) {
@@ -464,11 +465,12 @@ class HiddifyCoreService with InfraLogger {
       // .endWith(const CoreStatus.stopped())
       onError: (error) {
         loggy.error("Stream error in ${key}StatusListener: $error");
-
-        // currentState = const CoreStatus.stopped();
-        // statusController.add(currentState);
-
-        // startListeningStatus(key, cc);
+        // Only reset to stopped if we were actually running, not while starting up
+        if (currentState == const CoreStatus.started()) {
+          currentState = const CoreStatus.stopped();
+          statusController.add(currentState);
+        }
+        Future.delayed(const Duration(seconds: 3), () => startListeningStatus(key, cc));
       },
     );
   }

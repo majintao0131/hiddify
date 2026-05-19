@@ -32,6 +32,7 @@ class DioHttpClient with InfraLogger {
       _dio[mode]!.httpClientAdapter = IOHttpClientAdapter(
         createHttpClient: () {
           final client = HttpClient();
+          client.badCertificateCallback = (X509Certificate cert, String host, int port) => true;
           client.findProxy = (url) {
             if (mode == "proxy") {
               return "PROXY localhost:$port";
@@ -89,8 +90,11 @@ class DioHttpClient with InfraLogger {
     String? userAgent,
     ({String username, String password})? credentials,
     bool proxyOnly = false,
+    bool directOnly = false,
   }) async {
-    final mode = proxyOnly
+    final mode = directOnly
+        ? "direct"
+        : proxyOnly
         ? "proxy"
         : await isPortOpen("127.0.0.1", port)
         ? "both"
@@ -111,8 +115,11 @@ class DioHttpClient with InfraLogger {
     String? userAgent,
     ({String username, String password})? credentials,
     bool proxyOnly = false,
+    bool directOnly = false,
   }) async {
-    final mode = proxyOnly
+    final mode = directOnly
+        ? "direct"
+        : proxyOnly
         ? "proxy"
         : await isPortOpen("127.0.0.1", port)
         ? "both"
